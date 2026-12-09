@@ -1,39 +1,11 @@
-// ─────────────────────────────────────────────────────────────────────────────
-// Data-access layer for Fridgr.ai.
+// Data-access layer for Fridgr.ai: every read/write the React app does goes through here
+// and talks to the Express + MongoDB API in /server.
 //
-// Every function here is what the React app calls to read/write data. Right now
-// they run against an in-memory mock (mockDb.ts) and reset on page refresh.
-//
-// TODO(backend): replace each function body with a fetch() to the Express/MongoDB
-// API. Keep the signatures and return types the same and nothing else in the
-// app needs to change. Suggested endpoints:
-//
-//   login            POST   /api/auth/login               { email, password }
-//   signup           POST   /api/auth/signup              { email, password }
-//   logout           POST   /api/auth/logout
-//   createHousehold  POST   /api/households               { name }
-//   joinHousehold    POST   /api/households/join          { code }
-//   getSnapshot      GET    /api/households/:id/...       members, inventory, meals, grocery, purchases
-//                           (use Promise.all over several endpoints, or one combined endpoint)
-//   addInventoryItem POST   /api/inventory                (also logs a purchase when price > 0)
-//   updateInventory… PUT    /api/inventory/:id
-//   deleteInventory… DELETE /api/inventory/:id
-//   addMeal          POST   /api/meals                    (+ grocery auto-add, see below)
-//   deleteMeal       DELETE /api/meals/:id
-//   addGroceryItem   POST   /api/grocery
-//   deleteGrocery…   DELETE /api/grocery/:id
-//   markGroceryBought POST  /api/grocery/:id/bought       { price, buyerId, expiresAt }
-//
-// Real auth should return a session cookie/JWT and hash passwords server-side.
-// The mock accepts any email/password.
-// ─────────────────────────────────────────────────────────────────────────────
+// Auth: the API returns a signed token on signup/login. We keep it in localStorage and send it as
+// `Authorization: Bearer <token>`. A 401 anywhere clears the token and signs the user out.
 
-import { uid } from '../lib/ids'
-import { normalizeName, titleCase } from '../lib/text'
 import {
-  FRIDGR_ID,
   type BoughtDetails,
-  type CurrentUser,
   type GroceryItem,
   type InventoryItem,
   type Meal,
@@ -42,190 +14,159 @@ import {
   type Session,
   type Snapshot,
 } from '../types'
-import { DEMO_INVITE_CODE, MEMBER_COLORS, db, loadDemoData, resetDb } from './mockDb'
 
-function requireUser(): CurrentUser {
-  if (!db.user) throw new Error('You need to log in first.')
-  return db.user
-}
+const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api').replace(/\/$/, '')
+const TOKEN_KEY = 'fridgr.token'
 
-function nameFromEmail(email: string): string {
-  const local = email.split('@')[0].replace(/[._-]+/g, ' ').trim()
-  return titleCase(local) || 'Roommate'
-}
-
-function registerMember(user: CurrentUser): void {
-  if (!db.members.some((m) => m.id === user.id)) {
-    db.members.push({ id: user.id, name: user.name, color: MEMBER_COLORS[db.members.length % MEMBER_COLORS.length] })
+export class ApiError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
   }
 }
 
-function inviteCode(): string {
-  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
-  return Array.from({ length: 6 }, () => chars[Math.floor(Math.random() * chars.length)]).join('')
+const EMPTY: Snapshot = { household: null, members: [], inventory: [], meals: [], grocery: [], purchases: [] }
+
+let token: string | null = readToken()
+let onUnauthorized: () => void = () => {}
+
+function readToken(): string | null {
+  try {
+    return localStorage.getItem(TOKEN_KEY)
+  } catch {
+    return null
+  }
 }
 
-const snapshot = (): Snapshot =>
-  structuredClone({
-    household: db.household,
-    members: db.members,
-    inventory: db.inventory,
-    meals: db.meals,
-    grocery: db.grocery,
-    purchases: db.purchases,
-  })
+function setToken(next: string | null): void {
+  token = next
+  try {
+    if (next) localStorage.setItem(TOKEN_KEY, next)
+    else localStorage.removeItem(TOKEN_KEY)
+  } catch {
+    /* storage unavailable (private mode): session simply won't survive a refresh */
+  }
+}
+
+async function request<T>(method: string, path: string, body?: unknown): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch(`${BASE}${path}`, {
+      method,
+      headers: {
+        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+      body: body !== undefined ? JSON.stringify(body) : undefined,
+    })
+  } catch {
+    throw new ApiError(0, 'Can’t reach the server. Check your connection and try again.')
+  }
+
+  if (res.status === 204) return undefined as T
+  const json = (await res.json().catch(() => null)) as { message?: string; data?: T } | null
+  if (!res.ok) {
+    // An expired/invalid token on an authenticated call means the session is over. (Login itself also 401s on bad credentials.)
+    if (res.status === 401 && token) {
+      setToken(null)
+      onUnauthorized()
+    }
+    throw new ApiError(res.status, json?.message ?? 'Something went wrong. Please try again.')
+  }
+  return json?.data as T
+}
+
+interface AuthResult extends Session {
+  token: string
+}
 
 export const api = {
+  /** Called by the store so a 401 from any request returns the user to the login screen. */
+  setUnauthorizedHandler(fn: () => void): void {
+    onUnauthorized = fn
+  },
+
   // ── Auth ───────────────────────────────────────────────────────────────────
-  // TODO(backend): POST /api/auth/login
   async login(email: string, password: string): Promise<Session> {
-    if (!email.trim() || !password) throw new Error('Enter your email and password.')
-    // Mock: any credentials work and land in the sample household. "tyler@…" signs in as Tyler.
-    loadDemoData()
-    const name = nameFromEmail(email)
-    const existing = db.members.find((m) => m.name.toLowerCase() === name.toLowerCase())
-    const user: CurrentUser = { id: existing?.id ?? uid('u'), email: email.trim(), name: existing?.name ?? name }
-    db.user = user
-    registerMember(user)
-    return { user, household: db.household }
+    const { token: t, ...session } = await request<AuthResult>('POST', '/auth/login', { email, password })
+    setToken(t)
+    return session
   },
 
-  // TODO(backend): POST /api/auth/signup
   async signup(email: string, password: string): Promise<Session> {
-    if (!email.trim() || !password) throw new Error('Enter your email and password.')
-    resetDb()
-    const user: CurrentUser = { id: uid('u'), email: email.trim(), name: nameFromEmail(email) }
-    db.user = user
-    return { user, household: null }
+    const { token: t, ...session } = await request<AuthResult>('POST', '/auth/signup', { email, password })
+    setToken(t)
+    return session
   },
 
-  // TODO(backend): POST /api/auth/logout
+  /** Restores a session from a stored token on page load. Resolves null when logged out/expired. */
+  async restoreSession(): Promise<Session | null> {
+    if (!token) return null
+    try {
+      return await request<Session>('GET', '/auth/me')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 0) throw err // offline: keep the token, let the UI show an error
+      setToken(null)
+      return null
+    }
+  },
+
   async logout(): Promise<void> {
-    resetDb()
+    try {
+      await request<void>('POST', '/auth/logout')
+    } catch {
+      /* logging out locally is what matters */
+    }
+    setToken(null)
   },
 
   // ── Households ─────────────────────────────────────────────────────────────
-  // TODO(backend): POST /api/households
   async createHousehold(name: string): Promise<void> {
-    const user = requireUser()
-    Object.assign(db, { inventory: [], meals: [], grocery: [], purchases: [], members: [] })
-    db.household = { id: uid('h'), name: name.trim(), inviteCode: inviteCode() }
-    registerMember(user)
+    await request('POST', '/household', { name })
   },
 
-  // TODO(backend): POST /api/households/join
   async joinHousehold(code: string): Promise<void> {
-    const user = requireUser()
-    if (code.trim().toUpperCase() !== DEMO_INVITE_CODE) {
-      throw new Error('We couldn’t find a household with that invite code. Check it and try again.')
-    }
-    loadDemoData()
-    registerMember(user)
+    await request('POST', '/household/join', { code })
   },
 
   // ── Read everything for the current household ─────────────────────────────
-  // TODO(backend): GET members / inventory / meals / grocery / purchases for db.household
   async getSnapshot(): Promise<Snapshot> {
-    return snapshot()
+    try {
+      return await request<Snapshot>('GET', '/household/snapshot')
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 403) return EMPTY // logged in, no household yet
+      throw err
+    }
   },
 
   // ── Inventory ──────────────────────────────────────────────────────────────
-  // TODO(backend): POST /api/inventory. The server should also create the Purchase when price > 0.
-  async addInventoryItem(input: NewInventoryItem): Promise<InventoryItem> {
-    const user = requireUser()
-    const item: InventoryItem = {
-      id: uid('inv'),
-      name: input.name,
-      quantity: input.quantity,
-      boughtAt: new Date().toISOString(),
-      expiresAt: input.expiresAt,
-      ownerId: user.id,
-    }
-    db.inventory.push(item)
-    if (input.price && input.price > 0) {
-      db.purchases.push({ id: uid('pur'), itemName: input.name, price: input.price, buyerId: user.id, date: item.boughtAt })
-    }
-    return item
-  },
+  // The server also logs a Purchase for the current user when price > 0.
+  addInventoryItem: (input: NewInventoryItem) => request<InventoryItem>('POST', '/inventory', input),
 
-  // TODO(backend): PUT /api/inventory/:id
   async updateInventoryItem(
     id: string,
     patch: Partial<Pick<InventoryItem, 'name' | 'quantity' | 'expiresAt'>>,
   ): Promise<void> {
-    const item = db.inventory.find((i) => i.id === id)
-    if (!item) throw new Error('That item no longer exists.')
-    Object.assign(item, patch)
+    await request('PUT', `/inventory/${id}`, patch)
   },
 
-  // TODO(backend): DELETE /api/inventory/:id
-  async deleteInventoryItem(id: string): Promise<void> {
-    db.inventory = db.inventory.filter((i) => i.id !== id)
-  },
+  deleteInventoryItem: (id: string) => request<void>('DELETE', `/inventory/${id}`),
 
   // ── Meals ──────────────────────────────────────────────────────────────────
-  // TODO(backend): POST /api/meals.
-  // The grocery auto-add below can live on the server (preferred, one request) or stay on the
-  // client by calling POST /api/grocery for each missing ingredient.
-  async addMeal(input: NewMeal): Promise<{ meal: Meal; addedToGrocery: GroceryItem[] }> {
-    const user = requireUser()
-    const meal: Meal = { id: uid('meal'), ...input, createdById: user.id }
-    db.meals.push(meal)
+  // The server adds any ingredient that isn't in inventory or already on the grocery list.
+  addMeal: (input: NewMeal) => request<{ meal: Meal; addedToGrocery: GroceryItem[] }>('POST', '/meals', input),
 
-    const addedToGrocery: GroceryItem[] = []
-    for (const ingredient of meal.ingredients) {
-      const key = normalizeName(ingredient)
-      const haveIt = db.inventory.some((i) => normalizeName(i.name) === key)
-      const alreadyListed = db.grocery.some((g) => normalizeName(g.name) === key)
-      if (!haveIt && !alreadyListed) {
-        const item: GroceryItem = { id: uid('gro'), name: ingredient, quantity: '1', addedBy: FRIDGR_ID }
-        db.grocery.push(item)
-        addedToGrocery.push(item)
-      }
-    }
-    return { meal, addedToGrocery }
-  },
-
-  // TODO(backend): DELETE /api/meals/:id
-  async deleteMeal(id: string): Promise<void> {
-    db.meals = db.meals.filter((m) => m.id !== id)
-  },
+  deleteMeal: (id: string) => request<void>('DELETE', `/meals/${id}`),
 
   // ── Grocery ────────────────────────────────────────────────────────────────
-  // TODO(backend): POST /api/grocery
   async addGroceryItem(name: string, quantity: string): Promise<void> {
-    const user = requireUser()
-    db.grocery.push({ id: uid('gro'), name, quantity, addedBy: user.id })
+    await request('POST', '/grocery', { name, quantity })
   },
 
-  // TODO(backend): DELETE /api/grocery/:id
-  async deleteGroceryItem(id: string): Promise<void> {
-    db.grocery = db.grocery.filter((g) => g.id !== id)
-  },
+  deleteGroceryItem: (id: string) => request<void>('DELETE', `/grocery/${id}`),
 
-  // TODO(backend): POST /api/grocery/:id/bought. The server should move the item into inventory and log the purchase atomically.
-  async markGroceryBought(id: string, details: BoughtDetails): Promise<InventoryItem> {
-    const grocery = db.grocery.find((g) => g.id === id)
-    if (!grocery) throw new Error('That item is no longer on the grocery list.')
-    db.grocery = db.grocery.filter((g) => g.id !== id)
-    const item: InventoryItem = {
-      id: uid('inv'),
-      name: grocery.name,
-      quantity: grocery.quantity,
-      boughtAt: new Date().toISOString(),
-      expiresAt: details.expiresAt,
-      ownerId: details.buyerId,
-    }
-    db.inventory.push(item)
-    if (details.price && details.price > 0) {
-      db.purchases.push({
-        id: uid('pur'),
-        itemName: grocery.name,
-        price: details.price,
-        buyerId: details.buyerId,
-        date: item.boughtAt,
-      })
-    }
-    return item
-  },
+  // Moves the item into inventory and logs the purchase atomically on the server.
+  markGroceryBought: (id: string, details: BoughtDetails) =>
+    request<InventoryItem>('POST', `/grocery/${id}/bought`, details),
 }

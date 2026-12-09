@@ -1,0 +1,9 @@
+{
+  "name": "fridgr-server",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Express + Mongoose API for fridgr.ai",
+  "engines": { "node": ">=20" },
+  "scripts": { "start": "node server.js", "dev": "node --watch server.js", "test": "node --test" },
+  "dependencies": { "dotenv": "^17.2.3", "express": "^5.1.0", "mongoose": "^9.0.0" }
+}

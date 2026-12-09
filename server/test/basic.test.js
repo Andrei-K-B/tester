@@ -1,0 +1,50 @@
+// Runs without a database: covers crypto helpers, validators and the auth gate.
+process.env.JWT_SECRET = 'test-secret-test-secret';
+const test = require('node:test');
+const assert = require('node:assert');
+const auth = require('../utils/auth');
+const v = require('../utils/validate');
+const app = require('../server');
+
+test('password hashing verifies and salts', () => {
+  const a = auth.hashPassword('hunter2hunter2'), b = auth.hashPassword('hunter2hunter2');
+  assert.notStrictEqual(a, b);
+  assert.ok(auth.verifyPassword('hunter2hunter2', a));
+  assert.ok(!auth.verifyPassword('wrong', a));
+});
+
+test('tokens round-trip and reject tampering', () => {
+  const t = auth.signToken('abc123');
+  assert.strictEqual(auth.verifyToken(t), 'abc123');
+  const [h, p, s] = t.split('.');
+  const forged = Buffer.from(JSON.stringify({ sub: 'someone-else', exp: 9999999999 })).toString('base64url');
+  assert.strictEqual(auth.verifyToken(`${h}.${forged}.${s}`), null);
+  assert.strictEqual(auth.verifyToken('garbage'), null);
+});
+
+test('validators', () => {
+  assert.strictEqual(v.dateOnly('2026-12-31'), '2026-12-31');
+  assert.throws(() => v.dateOnly('2026-02-30'));
+  assert.throws(() => v.dateOnly('12/31/2026'));
+  assert.strictEqual(v.price(2.345), 2.35);
+  assert.throws(() => v.price(-1));
+  assert.throws(() => v.days([]));
+  assert.throws(() => v.days(['Funday']));
+});
+
+test('HTTP: gate, 404 and bad JSON', async () => {
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  try {
+    let r = await fetch(base); assert.strictEqual(r.status, 200);
+    r = await fetch(`${base}/inventory`); assert.strictEqual(r.status, 401);
+    assert.match((await r.json()).message, /log in/i);
+    r = await fetch(`${base}/household/snapshot`, { headers: { Authorization: 'Bearer nope' } }); assert.strictEqual(r.status, 401);
+    r = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{bad' });
+    assert.strictEqual(r.status, 400);
+    r = await fetch(`${base}/auth/login`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'nope' }) });
+    assert.strictEqual(r.status, 400);
+    r = await fetch(`${base}/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'a@b.co', password: 'short' }) });
+    assert.strictEqual(r.status, 400);
+  } finally { server.close(); }
+});
