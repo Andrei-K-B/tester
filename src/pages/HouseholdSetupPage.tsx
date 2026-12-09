@@ -79,7 +79,7 @@ export default function HouseholdSetupPage() {
               onChange={(v) => setCode(v.toUpperCase())}
               placeholder="PF48XD"
               maxLength={12}
-              hint="Demo: PF48XD joins the sample household."
+              hint="Ask a roommate for the code in their account menu."
               error={codeError}
             />
             <button type="submit" className="btn btn--primary" disabled={busy !== null}>

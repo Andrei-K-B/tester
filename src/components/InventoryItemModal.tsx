@@ -18,6 +18,7 @@ export default function InventoryItemModal({ item, onClose, onDelete }: Props) {
   const [quantity, setQuantity] = useState(item?.quantity ?? '')
   const [expiresAt, setExpiresAt] = useState(item?.expiresAt ?? '')
   const [price, setPrice] = useState('')
+  const [personal, setPersonal] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
 
@@ -47,6 +48,7 @@ export default function InventoryItemModal({ item, onClose, onDelete }: Props) {
           quantity: quantity.trim(),
           expiresAt: expiresAt || null,
           price: parsedPrice,
+          personal,
         })
       }
       onClose()
@@ -91,6 +93,12 @@ export default function InventoryItemModal({ item, onClose, onDelete }: Props) {
             hint="Optional. Adds the purchase to your Expenses."
             error={errors.price}
           />
+        )}
+        {!item && price.trim() !== '' && (
+          <label className="check">
+            <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />
+            Just for me (don’t split with roommates)
+          </label>
         )}
         {errors.form && (
           <p className="form-error" role="alert">

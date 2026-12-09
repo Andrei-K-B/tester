@@ -1,6 +1,7 @@
 import { createContext, useContext } from 'react'
 import type {
   BoughtDetails,
+  CookedChange,
   CurrentUser,
   GroceryItem,
   Household,
@@ -10,6 +11,7 @@ import type {
   NewInventoryItem,
   NewMeal,
   Purchase,
+  Settlement,
 } from '../types'
 
 export type ToastKind = 'success' | 'error' | 'info'
@@ -22,12 +24,15 @@ export interface Toast {
 export interface StoreValue {
   // state
   currentUser: CurrentUser | null
+  /** True while a saved login is being checked on page load. */
+  restoring: boolean
   household: Household | null
   members: Member[]
   inventory: InventoryItem[]
   meals: Meal[]
   grocery: GroceryItem[]
   purchases: Purchase[]
+  settlements: Settlement[]
   groceryNotice: string | null
   toasts: Toast[]
 
@@ -37,6 +42,11 @@ export interface StoreValue {
   logout: () => Promise<void>
   createHousehold: (name: string) => Promise<void>
   joinHousehold: (code: string) => Promise<void>
+  leaveHousehold: () => Promise<void>
+  /** Owner only. */
+  removeMember: (memberId: string) => Promise<void>
+  /** Owner only. The old code stops working. */
+  newInviteCode: () => Promise<void>
 
   // inventory
   addInventoryItem: (input: NewInventoryItem) => Promise<void>
@@ -48,13 +58,19 @@ export interface StoreValue {
 
   // meals
   addMeal: (input: NewMeal) => Promise<void>
-  deleteMeal: (id: string) => Promise<void>
+  /** With a date, removes only that day of the meal. */
+  deleteMeal: (id: string, date?: string) => Promise<void>
+  markMealCooked: (id: string, date: string, items: CookedChange[]) => Promise<void>
 
   // grocery
   addGroceryItem: (name: string, quantity: string) => Promise<void>
   deleteGroceryItem: (id: string) => Promise<void>
   markGroceryBought: (id: string, details: BoughtDetails) => Promise<void>
   dismissGroceryNotice: () => void
+
+  // settle up
+  addSettlement: (fromId: string, toId: string, amount: number) => Promise<void>
+  deleteSettlement: (id: string) => Promise<void>
 
   // ui helpers
   showToast: (message: string, kind?: ToastKind) => void

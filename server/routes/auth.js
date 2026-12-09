@@ -15,7 +15,7 @@ async function session(user) {
   const household = user.household ? await Household.findById(user.household) : null;
   return {
     user: { id: String(user._id), email: user.email, name: user.name },
-    household: household && { id: String(household._id), name: household.name, inviteCode: household.inviteCode },
+    household: household || null,
   };
 }
 

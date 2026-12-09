@@ -21,13 +21,3 @@ export function parseMoney(value: string): number | null {
   if (cleaned === '') return null
   return /^\d*\.?\d+$|^\d+\.$/.test(cleaned) ? Number(cleaned) : Number.NaN
 }
-
-export const SHORT_DAY: Record<string, string> = {
-  Monday: 'Mon',
-  Tuesday: 'Tues',
-  Wednesday: 'Wed',
-  Thursday: 'Thur',
-  Friday: 'Fri',
-  Saturday: 'Sat',
-  Sunday: 'Sun',
-}

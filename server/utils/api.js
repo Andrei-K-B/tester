@@ -8,8 +8,9 @@ class ApiError extends Error {
 
 const send = (res, status, message, data) => res.status(status).json({ message, data });
 
-// Wraps async handlers so any thrown error reaches handleError (Express 5 also does this, but be explicit).
-const wrap = (fn) => (req, res) => fn(req, res).catch((err) => handleError(res, err));
+// Wraps async handlers and middleware so any thrown error reaches handleError. `next` must be passed
+// through, or middleware such as requireAuth can never hand off to the route.
+const wrap = (fn) => (req, res, next) => fn(req, res, next).catch((err) => handleError(res, err));
 
 function handleError(res, err) {
   if (err instanceof ApiError) return send(res, err.status, err.message, {});

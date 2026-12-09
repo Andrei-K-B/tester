@@ -17,22 +17,37 @@ export function toDateOnly(d: Date): string {
   return `${d.getFullYear()}-${mm}-${dd}`
 }
 
-export function isoDaysAgo(n: number): string {
-  const d = new Date()
-  d.setDate(d.getDate() - n)
-  return d.toISOString()
-}
+export const todayDateOnly = (): string => toDateOnly(new Date())
 
-export function dateOnlyInDays(n: number): string {
-  const d = new Date()
+/** yyyy-mm-dd plus n days (n may be negative). */
+export function addDays(dateOnly: string, n: number): string {
+  const d = parseDateOnly(dateOnly)
   d.setDate(d.getDate() + n)
   return toDateOnly(d)
 }
 
-/** Like isoDaysAgo but never leaves the current month, so seed expenses always count as "this month". */
-export function isoDaysAgoThisMonth(n: number): string {
-  const now = new Date()
-  return new Date(now.getFullYear(), now.getMonth(), Math.max(1, now.getDate() - n), 12).toISOString()
+/** The Monday on or before the given day. */
+export function startOfWeek(dateOnly: string): string {
+  const d = parseDateOnly(dateOnly)
+  return addDays(dateOnly, -((d.getDay() + 6) % 7))
+}
+
+/** The 7 days (Mon..Sun) of the week starting on `monday`. */
+export const weekDays = (monday: string): string[] => Array.from({ length: 7 }, (_, i) => addDays(monday, i))
+
+const shortDate = new Intl.DateTimeFormat('en-US', { weekday: 'short', month: 'short', day: 'numeric' })
+const monthDay = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric' })
+
+/** "Mon, Dec 14" */
+export const formatShortDate = (dateOnly: string): string => shortDate.format(parseDateOnly(dateOnly))
+
+/** "Dec 14" */
+export const formatMonthDay = (dateOnly: string): string => monthDay.format(parseDateOnly(dateOnly))
+
+/** "Mon, Dec 14 · Wed, Dec 16", or "Mon, Dec 14 + 3 more" for long lists. */
+export function formatDayList(dates: string[], max = 3): string {
+  const shown = dates.slice(0, max).map(formatShortDate).join(' · ')
+  return dates.length > max ? `${shown} + ${dates.length - max} more` : shown
 }
 
 export function daysSince(iso: string, now = new Date()): number {

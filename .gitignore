@@ -23,4 +23,11 @@ dist-ssr
 *.sln
 *.sw?
 
+<<<<<<< HEAD
 .env
+=======
+# Secrets
+.env
+.env.*
+!.env.example
+>>>>>>> 4cc0efaa00fbd76d5725d316fb68146191d70b22

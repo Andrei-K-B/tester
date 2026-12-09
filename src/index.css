@@ -1035,3 +1035,141 @@ input[aria-invalid='true'] {
     flex-basis: 100%;
   }
 }
+
+/* ── Settle up: payments ──────────────────────────────── */
+.balance--owes {
+  color: #c00000;
+  font-weight: 700;
+}
+.settle__list {
+  display: grid;
+  gap: 6px;
+}
+.settle__row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.settle__row--muted {
+  font-size: 0.9rem;
+  color: var(--text-muted);
+}
+.settle__subtitle {
+  margin-top: 8px;
+  font-size: 0.95rem;
+  font-weight: 500;
+}
+
+/* ── Meals: week navigation, cooked ───────────────────── */
+.week-nav {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.week-nav__label {
+  min-width: 14ch;
+  text-align: center;
+  font-weight: 500;
+}
+.week-nav__tag {
+  margin-left: 8px;
+  padding: 1px 8px;
+  font-size: 0.75rem;
+  border-radius: 999px;
+  background: var(--green-200);
+  color: var(--green-900);
+}
+.day__date {
+  font-size: 0.85rem;
+  opacity: 0.8;
+}
+.meal--cooked {
+  opacity: 0.75;
+}
+.meal__cooked {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 10px;
+  padding: 2px 10px;
+  font-size: 0.8rem;
+  font-weight: 500;
+  border-radius: 999px;
+  background: var(--green-200);
+  color: var(--green-900);
+}
+.meal__cook {
+  margin-top: 10px;
+}
+.check--disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.check__hint {
+  font-size: 0.8rem;
+  color: var(--text-muted);
+}
+.cooked-list {
+  display: grid;
+  gap: 10px;
+  max-height: 50vh;
+  overflow-y: auto;
+}
+.cooked-row fieldset {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+.cooked-row__name {
+  padding: 0 4px;
+  font-weight: 500;
+}
+.cooked-row__qty {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+.cooked-row__choices {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.cooked-row__input {
+  width: 100%;
+}
+
+/* ── Household modal ──────────────────────────────────── */
+.household {
+  gap: 20px;
+}
+.household__heading {
+  margin-bottom: 8px;
+  font-size: 1rem;
+  font-weight: 500;
+}
+.household__members {
+  display: grid;
+  gap: 8px;
+}
+.household__member {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.household__tag {
+  padding: 1px 8px;
+  font-size: 0.75rem;
+  border-radius: 999px;
+  background: var(--green-200);
+  color: var(--green-900);
+}
+.household__remove {
+  margin-left: auto;
+}

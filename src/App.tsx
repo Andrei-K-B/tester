@@ -18,12 +18,18 @@ const PAGES: Record<Route, ComponentType> = {
 }
 
 export default function App() {
-  const { currentUser, household } = useStore()
+  const { currentUser, household, restoring } = useStore()
   const route = useHashRoute()
   const Page = PAGES[route]
 
   let content
-  if (!currentUser) {
+  if (restoring) {
+    content = (
+      <div className="auth-bg" role="status" aria-live="polite">
+        <p className="auth-card__hint">Loading your household…</p>
+      </div>
+    )
+  } else if (!currentUser) {
     content = <AuthPage />
   } else if (!household) {
     content = <HouseholdSetupPage />

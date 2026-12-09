@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
@@ -7,4 +8,6 @@ export default defineConfig({
   // whether it is served from /<repo-name>/ or a custom domain.
   base: './',
   plugins: [react()],
+  // Frontend unit tests only; the server has its own (cd server && npm test).
+  test: { include: ['src/**/*.test.{ts,tsx}'] },
 })

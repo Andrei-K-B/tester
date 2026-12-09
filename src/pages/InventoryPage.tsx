@@ -3,8 +3,8 @@ import ConfirmModal from '../components/ConfirmModal'
 import ExpiryBadge from '../components/ExpiryBadge'
 import { TrashIcon } from '../components/Icons'
 import InventoryItemModal from '../components/InventoryItemModal'
-import { daysUntil, expiryStatus, isOldPurchase, relativeAgo } from '../lib/dates'
-import { SHORT_DAY, normalizeName } from '../lib/text'
+import { daysUntil, expiryStatus, formatDayList, isOldPurchase, relativeAgo, todayDateOnly } from '../lib/dates'
+import { normalizeName } from '../lib/text'
 import { useStore } from '../store/StoreContext'
 import type { InventoryItem } from '../types'
 
@@ -30,10 +30,14 @@ export default function InventoryPage() {
     })
   }, [inventory, query, sort])
 
-  /** Meals that use this item, matched by ingredient name. */
+  /** Upcoming, not-yet-cooked meals that use this item, matched by ingredient name. */
   function mealsFor(item: InventoryItem) {
     const key = normalizeName(item.name)
-    return meals.filter((m) => m.ingredients.some((ing) => normalizeName(ing) === key))
+    const today = todayDateOnly()
+    return meals
+      .filter((m) => m.ingredients.some((ing) => normalizeName(ing) === key))
+      .map((m) => ({ meal: m, upcoming: m.dates.filter((d) => d >= today && !m.cooked.includes(d)) }))
+      .filter((x) => x.upcoming.length > 0)
   }
 
   return (
@@ -95,13 +99,13 @@ export default function InventoryPage() {
                 <p>Owner: {memberName(item.ownerId)}</p>
                 <div className="item-card__meals">
                   {assigned.length === 0 ? (
-                    <p>Not currently assigned to any meal</p>
+                    <p>Not planned for any upcoming meal</p>
                   ) : (
                     <>
                       <p>Assigned to meal:</p>
-                      {assigned.slice(0, 2).map((m) => (
-                        <p key={m.id}>
-                          “{m.name}” - {m.days.map((d) => SHORT_DAY[d]).join(', ')}
+                      {assigned.slice(0, 2).map(({ meal, upcoming }) => (
+                        <p key={meal.id}>
+                          “{meal.name}” - {formatDayList(upcoming, 2)}
                         </p>
                       ))}
                       {assigned.length > 2 && <p>+{assigned.length - 2} more</p>}

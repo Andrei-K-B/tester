@@ -16,7 +16,7 @@ test('password hashing verifies and salts', () => {
 test('tokens round-trip and reject tampering', () => {
   const t = auth.signToken('abc123');
   assert.strictEqual(auth.verifyToken(t), 'abc123');
-  const [h, p, s] = t.split('.');
+  const [h, , s] = t.split('.');
   const forged = Buffer.from(JSON.stringify({ sub: 'someone-else', exp: 9999999999 })).toString('base64url');
   assert.strictEqual(auth.verifyToken(`${h}.${forged}.${s}`), null);
   assert.strictEqual(auth.verifyToken('garbage'), null);
@@ -28,8 +28,15 @@ test('validators', () => {
   assert.throws(() => v.dateOnly('12/31/2026'));
   assert.strictEqual(v.price(2.345), 2.35);
   assert.throws(() => v.price(-1));
-  assert.throws(() => v.days([]));
-  assert.throws(() => v.days(['Funday']));
+  assert.deepStrictEqual(v.dates(['2026-12-10', '2026-12-08', '2026-12-10']), ['2026-12-08', '2026-12-10']);
+  assert.throws(() => v.dates([]), /at least one day/);
+  assert.throws(() => v.dates(['Monday']), /YYYY-MM-DD/);
+  assert.strictEqual(v.amount(12.5), 12.5);
+  assert.throws(() => v.amount(0), /at least/);
+  assert.throws(() => v.amount(undefined), /at least/);
+  assert.strictEqual(v.flag(undefined, 'Personal'), false);
+  assert.strictEqual(v.flag(true, 'Personal'), true);
+  assert.throws(() => v.flag('yes', 'Personal'), /true or false/);
 });
 
 test('HTTP: gate, 404 and bad JSON', async () => {
@@ -46,5 +53,27 @@ test('HTTP: gate, 404 and bad JSON', async () => {
     assert.strictEqual(r.status, 400);
     r = await fetch(`${base}/auth/signup`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email: 'a@b.co', password: 'short' }) });
     assert.strictEqual(r.status, 400);
+  } finally { server.close(); }
+});
+
+// Regression: wrap() used to drop `next`, so every authenticated request 500'd, and ApiErrors raised by
+// plain middleware reached the global handler as 500s. Stubs the user lookup so no database is needed.
+test('HTTP: a valid token reaches the route; no household is 403; unknown paths are 404', async (t) => {
+  const { User } = require('../models');
+  const realFindById = User.findById;
+  User.findById = async (userId) => ({ _id: userId, email: 'a@b.co', name: 'A', household: null });
+  t.after(() => { User.findById = realFindById; });
+
+  const server = app.listen(0);
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  const headers = { Authorization: `Bearer ${auth.signToken('aaaaaaaaaaaaaaaaaaaaaaaa')}` };
+  try {
+    let r = await fetch(`${base}/auth/me`, { headers });
+    assert.strictEqual(r.status, 200);
+    assert.strictEqual((await r.json()).data.household, null);
+    r = await fetch(`${base}/household/snapshot`, { headers }); assert.strictEqual(r.status, 403);
+    r = await fetch(`${base}/inventory`, { method: 'POST', headers }); assert.strictEqual(r.status, 403);
+    r = await fetch(`${base}/no-such-thing`); assert.strictEqual(r.status, 404);
+    r = await fetch(`${base}/household/no-such-thing`, { headers }); assert.strictEqual(r.status, 404);
   } finally { server.close(); }
 });
