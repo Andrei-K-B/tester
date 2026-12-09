@@ -1,5 +1,5 @@
-import { useState, type ReactNode } from 'react'
-import { api } from '../api/client'
+import { useEffect, useState, type ReactNode } from 'react'
+import { api, ApiError } from '../api/client'
 import { SHORT_DAY } from '../lib/text'
 import { FRIDGR_ID, type CurrentUser, type Snapshot } from '../types'
 import { StoreContext, type StoreValue, type Toast, type ToastKind } from './StoreContext'
@@ -17,6 +17,8 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   const [data, setData] = useState<Snapshot>(EMPTY)
   const [notice, setNotice] = useState<string | null>(null)
   const [toasts, setToasts] = useState<Toast[]>([])
+  // True until we know whether a stored token still signs the user in, so the login page doesn't flash.
+  const [restoring, setRestoring] = useState(api.hasStoredSession())
 
   const dismissToast = (id: number) => setToasts((t) => t.filter((x) => x.id !== id))
   const showToast = (message: string, kind: ToastKind = 'success') => {
@@ -26,11 +28,49 @@ export function StoreProvider({ children }: { children: ReactNode }) {
   }
   const refresh = async () => setData(await api.getSnapshot())
 
+  const clearSession = () => {
+    setUser(null)
+    setData(EMPTY)
+    setNotice(null)
+  }
+
+  useEffect(() => {
+    let cancelled = false
+    // Any 401 on an authenticated request means the token expired or was revoked: back to the login page.
+    api.setUnauthorizedHandler(() => {
+      clearSession()
+      showToast('Your session has ended. Please log in again.', 'info')
+    })
+
+    if (!api.hasStoredSession()) return
+    void (async () => {
+      try {
+        const session = await api.restoreSession()
+        if (cancelled || !session) return
+        const snapshot = await api.getSnapshot()
+        if (cancelled) return
+        setUser(session.user)
+        setData(snapshot)
+      } catch (err) {
+        if (cancelled) return
+        // Offline or server down: keep the token so a reload can retry, and say what happened.
+        showToast(err instanceof ApiError ? err.message : 'Could not restore your session.', 'error')
+      } finally {
+        if (!cancelled) setRestoring(false)
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+    // Runs once on mount: the callbacks above only call state setters, so they never go stale.
+  }, [])
+
   const memberName = (id: string) =>
     id === FRIDGR_ID ? 'Fridgr.ai' : (data.members.find((m) => m.id === id)?.name ?? 'Former member')
 
   const value: StoreValue = {
     currentUser: user,
+    restoring,
     household: data.household,
     members: data.members,
     inventory: data.inventory,
@@ -54,9 +94,7 @@ export function StoreProvider({ children }: { children: ReactNode }) {
     },
     logout: async () => {
       await api.logout()
-      setUser(null)
-      setData(EMPTY)
-      setNotice(null)
+      clearSession()
       setToasts([])
     },
     createHousehold: async (name) => {

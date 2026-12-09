@@ -1,7 +1,7 @@
 require('dotenv').config();
 const express = require('express');
 const mongoose = require('mongoose');
-const { send } = require('./utils/api');
+const { send, handleError } = require('./utils/api');
 
 const app = express();
 const origins = (process.env.CLIENT_ORIGINS || 'http://localhost:5173').split(',').map((s) => s.trim());
@@ -28,17 +28,17 @@ app.use('/api/household', require('./routes/household'));
 app.use('/api', require('./routes/resources'));
 
 app.use('/api', (req, res) => send(res, 404, 'That endpoint does not exist.', {}));
-// Malformed JSON bodies etc.
-app.use((err, req, res, next) => {
+// Errors passed to next(): malformed JSON bodies, and ApiErrors from plain middleware such as requireHousehold.
+app.use((err, req, res, _next) => {
   if (err && err.type === 'entity.parse.failed') return send(res, 400, 'The request body is not valid JSON.', {});
-  console.error(err);
-  send(res, 500, 'Something went wrong on our end. Please try again.', {});
+  if (err && err.type === 'entity.too.large') return send(res, 413, 'That request is too large.', {});
+  handleError(res, err);
 });
 
 module.exports = app;
 
 if (require.main === module) {
-  if (!process.env.JWT_SECRET) { console.error('JWT_SECRET is not set. See .env.example'); process.exit(1); }
+  if ((process.env.JWT_SECRET || '').length < 16) { console.error('JWT_SECRET must be set to 16+ characters. See .env.example'); process.exit(1); }
   mongoose.connect(process.env.MONGODB_URI)
     .then(() => app.listen(process.env.PORT || 3000, () => console.log('API listening on ' + (process.env.PORT || 3000))))
     .catch((e) => { console.error('MongoDB connection error:', e.message); process.exit(1); });

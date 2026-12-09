@@ -34,8 +34,15 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Check API URL
+        if: ${{ vars.VITE_API_URL == '' }}
+        run: echo "::warning::VITE_API_URL repository variable is not set, so this build will call http://localhost:3000/api. Set it under Settings > Secrets and variables > Actions > Variables to the deployed server's /api URL."
+
       - name: Build site
         run: npm run build
+        env:
+          # Public URL of the deployed Express API, e.g. https://fridgr-api.onrender.com/api
+          VITE_API_URL: ${{ vars.VITE_API_URL }}
 
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

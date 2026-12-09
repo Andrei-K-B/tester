@@ -24,7 +24,7 @@ export default function AuthPage() {
     if (!email.trim()) next.email = 'Enter your email address.'
     else if (!EMAIL_RE.test(email.trim())) next.email = 'That doesn’t look like an email address. Try name@example.com.'
     if (!password) next.password = 'Enter your password.'
-    else if (mode === 'signup' && password.length < 6) next.password = 'Use at least 6 characters.'
+    else if (mode === 'signup' && password.length < 8) next.password = 'Use at least 8 characters.'
     setErrors(next)
     return Object.keys(next).length === 0
   }
@@ -93,10 +93,6 @@ export default function AuthPage() {
             Sign Up
           </button>
         </div>
-
-        <p className="auth-card__hint">
-          Demo mode: any email and password works. Log in as <code>tyler@example.com</code> to see the sample household.
-        </p>
       </form>
     </div>
   )

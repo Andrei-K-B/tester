@@ -22,6 +22,8 @@ export interface Toast {
 export interface StoreValue {
   // state
   currentUser: CurrentUser | null
+  /** True while a saved login is being checked on page load. */
+  restoring: boolean
   household: Household | null
   members: Member[]
   inventory: InventoryItem[]

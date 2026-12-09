@@ -7,7 +7,9 @@ const { requireHousehold } = require('../middleware/auth');
 
 const FRIDGR_ID = 'fridgr';
 const router = express.Router();
-router.use(requireHousehold);
+// Only gate this router's own paths: it is mounted at /api, so a bare router.use() would demand a login
+// for every unmatched /api/* path and hide the 404 handler behind a 401.
+router.use(['/inventory', '/meals', '/grocery'], requireHousehold);
 
 // Looks up a document inside the caller's household only: other households' ids are indistinguishable from missing.
 async function owned(Model, req, label) {

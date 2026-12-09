@@ -15,7 +15,7 @@ import {
   type Snapshot,
 } from '../types'
 
-const BASE = (import.meta.env.VITE_API_URL ?? 'http://localhost:3000/api').replace(/\/$/, '')
+const BASE = (import.meta.env.VITE_API_URL || 'http://localhost:3000/api').replace(/\/$/, '')
 const TOKEN_KEY = 'fridgr.token'
 
 export class ApiError extends Error {
@@ -85,6 +85,11 @@ export const api = {
   /** Called by the store so a 401 from any request returns the user to the login screen. */
   setUnauthorizedHandler(fn: () => void): void {
     onUnauthorized = fn
+  },
+
+  /** Whether a login token was saved by an earlier visit (it may since have expired). */
+  hasStoredSession(): boolean {
+    return token !== null
   },
 
   // ── Auth ───────────────────────────────────────────────────────────────────
