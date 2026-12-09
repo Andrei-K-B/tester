@@ -1,0 +1,10 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig } from 'vite'
+
+// https://vite.dev/config/
+export default defineConfig({
+  // './' makes asset URLs relative so the build works on GitHub Pages
+  // whether it is served from /<repo-name>/ or a custom domain.
+  base: './',
+  plugins: [react()],
+})
