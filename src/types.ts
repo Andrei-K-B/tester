@@ -1,5 +1,5 @@
-// Shared types for Fridgr.ai. These mirror the documents the MongoDB backend
-// will eventually return (ids become ObjectId strings, dates stay ISO strings).
+// Shared types for Fridgr.ai. These mirror the documents the API in /server returns
+// (ids are ObjectId strings, timestamps are ISO strings, calendar days are yyyy-mm-dd).
 
 export const DAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] as const
 export type Day = (typeof DAYS)[number]
@@ -27,6 +27,8 @@ export interface Household {
   id: string
   name: string
   inviteCode: string
+  /** Member who can remove others and issue a new invite code. */
+  ownerId: string
 }
 
 export interface InventoryItem {
@@ -44,11 +46,14 @@ export interface InventoryItem {
 export interface Meal {
   id: string
   name: string
-  days: Day[]
+  /** Calendar days (yyyy-mm-dd) the meal is planned for, sorted. */
+  dates: string[]
   times: MealTime[]
   /** Ingredient names. Ones missing from inventory get added to the grocery list. */
   ingredients: string[]
   createdById: string
+  /** Days from `dates` that someone marked as cooked. */
+  cooked: string[]
 }
 
 export interface GroceryItem {
@@ -66,6 +71,19 @@ export interface Purchase {
   buyerId: string
   /** ISO timestamp. */
   date: string
+  /** Member ids sharing the cost equally. Just [buyerId] for a personal purchase. */
+  splitAmong: string[]
+}
+
+/** A payment from one roommate to another that pays down what they owe. */
+export interface Settlement {
+  id: string
+  fromId: string
+  toId: string
+  amount: number
+  /** ISO timestamp. */
+  date: string
+  createdById: string
 }
 
 export interface Snapshot {
@@ -75,6 +93,7 @@ export interface Snapshot {
   meals: Meal[]
   grocery: GroceryItem[]
   purchases: Purchase[]
+  settlements: Settlement[]
 }
 
 export interface Session {
@@ -88,11 +107,13 @@ export interface NewInventoryItem {
   expiresAt: string | null
   /** When set (> 0), a purchase is logged for the current user. */
   price: number | null
+  /** Don't split the price with roommates. */
+  personal: boolean
 }
 
 export interface NewMeal {
   name: string
-  days: Day[]
+  dates: string[]
   times: MealTime[]
   ingredients: string[]
 }
@@ -101,4 +122,12 @@ export interface BoughtDetails {
   price: number | null
   buyerId: string
   expiresAt: string | null
+  /** Don't split the price with roommates. */
+  personal: boolean
+}
+
+/** What happened to an inventory item when a meal was cooked: null quantity means used up. */
+export interface CookedChange {
+  id: string
+  quantity: string | null
 }

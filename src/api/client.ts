@@ -6,12 +6,15 @@
 
 import {
   type BoughtDetails,
+  type CookedChange,
   type GroceryItem,
+  type Household,
   type InventoryItem,
   type Meal,
   type NewInventoryItem,
   type NewMeal,
   type Session,
+  type Settlement,
   type Snapshot,
 } from '../types'
 
@@ -26,7 +29,15 @@ export class ApiError extends Error {
   }
 }
 
-const EMPTY: Snapshot = { household: null, members: [], inventory: [], meals: [], grocery: [], purchases: [] }
+export const EMPTY_SNAPSHOT: Snapshot = {
+  household: null,
+  members: [],
+  inventory: [],
+  meals: [],
+  grocery: [],
+  purchases: [],
+  settlements: [],
+}
 
 let token: string | null = readToken()
 let onUnauthorized: () => void = () => {}
@@ -135,12 +146,19 @@ export const api = {
     await request('POST', '/household/join', { code })
   },
 
+  // The last member to leave deletes the household and everything in it.
+  leaveHousehold: () => request<void>('POST', '/household/leave'),
+
+  // Owner only.
+  removeMember: (memberId: string) => request<void>('POST', `/household/members/${memberId}/remove`),
+  newInviteCode: () => request<Household>('POST', '/household/invite-code'),
+
   // ── Read everything for the current household ─────────────────────────────
   async getSnapshot(): Promise<Snapshot> {
     try {
       return await request<Snapshot>('GET', '/household/snapshot')
     } catch (err) {
-      if (err instanceof ApiError && err.status === 403) return EMPTY // logged in, no household yet
+      if (err instanceof ApiError && err.status === 403) return EMPTY_SNAPSHOT // logged in, no household (yet, or any more)
       throw err
     }
   },
@@ -162,7 +180,13 @@ export const api = {
   // The server adds any ingredient that isn't in inventory or already on the grocery list.
   addMeal: (input: NewMeal) => request<{ meal: Meal; addedToGrocery: GroceryItem[] }>('POST', '/meals', input),
 
-  deleteMeal: (id: string) => request<void>('DELETE', `/meals/${id}`),
+  /** With a date, removes only that day (the whole meal if it was its last day). */
+  deleteMeal: (id: string, date?: string) =>
+    request<void>('DELETE', `/meals/${id}${date ? `?date=${encodeURIComponent(date)}` : ''}`),
+
+  // Marks one day of the meal as cooked and updates the inventory items it used.
+  markMealCooked: (id: string, date: string, items: CookedChange[]) =>
+    request<Meal>('POST', `/meals/${id}/cooked`, { date, items }),
 
   // ── Grocery ────────────────────────────────────────────────────────────────
   async addGroceryItem(name: string, quantity: string): Promise<void> {
@@ -174,4 +198,11 @@ export const api = {
   // Moves the item into inventory and logs the purchase atomically on the server.
   markGroceryBought: (id: string, details: BoughtDetails) =>
     request<InventoryItem>('POST', `/grocery/${id}/bought`, details),
+
+  // ── Settle up ──────────────────────────────────────────────────────────────
+  // Only the payer or the person paid can record or undo a payment.
+  addSettlement: (fromId: string, toId: string, amount: number) =>
+    request<Settlement>('POST', '/settlements', { fromId, toId, amount }),
+
+  deleteSettlement: (id: string) => request<void>('DELETE', `/settlements/${id}`),
 }

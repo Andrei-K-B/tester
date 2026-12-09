@@ -1,13 +1,36 @@
-import { useMemo } from 'react'
-import { summarizeExpenses } from '../lib/expenses'
+import { useMemo, useState } from 'react'
+import { formatMonthDay, toDateOnly } from '../lib/dates'
+import { summarizeExpenses, type SuggestedPayment } from '../lib/expenses'
 import { formatMoney } from '../lib/text'
 import { useStore } from '../store/StoreContext'
 
+function balanceText(balance: number): string {
+  if (balance > 0.005) return `is owed ${formatMoney(balance)}`
+  if (balance < -0.005) return `owes ${formatMoney(-balance)}`
+  return 'is square'
+}
+
 export default function ExpensesPage() {
-  const { members, purchases, currentUser, household } = useStore()
-  // TODO(backend): swap for data from GET /api/households/:id/expenses (or keep this and pass fetched purchases).
-  const summary = useMemo(() => summarizeExpenses(members, purchases), [members, purchases])
+  const { members, purchases, settlements, currentUser, household, memberName, addSettlement, deleteSettlement, showToast } =
+    useStore()
+  const summary = useMemo(() => summarizeExpenses(members, purchases, settlements), [members, purchases, settlements])
   const month = new Date().toLocaleString('en-US', { month: 'long', year: 'numeric' })
+  const [busy, setBusy] = useState<string | null>(null)
+  const me = currentUser?.id
+  const recentPayments = settlements.slice(0, 5)
+
+  async function run(key: string, action: () => Promise<void>) {
+    setBusy(key)
+    try {
+      await action()
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Something went wrong. Please try again.', 'error')
+    } finally {
+      setBusy(null)
+    }
+  }
+
+  const payKey = (p: SuggestedPayment) => `pay-${p.from.id}-${p.to.id}`
 
   const slices: string[] = []
   let acc = 0
@@ -52,6 +75,8 @@ export default function ExpensesPage() {
                       {row.percent}%
                     </span>
                   </p>
+                  <p className="member-card__label">Balance:</p>
+                  <p className={row.balance < -0.005 ? 'balance balance--owes' : 'balance'}>{balanceText(row.balance)}</p>
                 </li>
               )
             })}
@@ -59,18 +84,59 @@ export default function ExpensesPage() {
 
           <section className="card settle" aria-labelledby="settle-title">
             <h2 id="settle-title">Settle up</h2>
-            {summary.settlements.length === 0 ? (
-              <p>{summary.total > 0 ? 'Everyone is square this month.' : 'Nothing to settle yet.'}</p>
+            {summary.payments.length === 0 ? (
+              <p>{purchases.length > 0 ? 'Everyone is square.' : 'Nothing to settle yet.'}</p>
             ) : (
-              <ul>
-                {summary.settlements.map((s) => (
-                  <li key={`${s.from.id}-${s.to.id}`}>
-                    <strong>{s.from.name}</strong> pays <strong>{s.to.name}</strong> {formatMoney(s.amount)}
+              <ul className="settle__list">
+                {summary.payments.map((p) => (
+                  <li key={payKey(p)} className="settle__row">
+                    <span>
+                      <strong>{p.from.name}</strong> pays <strong>{p.to.name}</strong> {formatMoney(p.amount)}
+                    </span>
+                    {(p.from.id === me || p.to.id === me) && (
+                      <button
+                        type="button"
+                        className="btn btn--small btn--primary"
+                        disabled={busy !== null}
+                        onClick={() => void run(payKey(p), () => addSettlement(p.from.id, p.to.id, p.amount))}
+                      >
+                        {busy === payKey(p) ? 'Saving…' : 'Mark as paid'}
+                      </button>
+                    )}
                   </li>
                 ))}
               </ul>
             )}
-            <p className="settle__note">Based on splitting every grocery purchase equally.</p>
+
+            {recentPayments.length > 0 && (
+              <>
+                <h3 className="settle__subtitle">Recent payments</h3>
+                <ul className="settle__list">
+                  {recentPayments.map((s) => (
+                    <li key={s.id} className="settle__row settle__row--muted">
+                      <span>
+                        {memberName(s.fromId)} paid {memberName(s.toId)} {formatMoney(s.amount)} ·{' '}
+                        {formatMonthDay(toDateOnly(new Date(s.date)))}
+                      </span>
+                      {(s.fromId === me || s.toId === me) && (
+                        <button
+                          type="button"
+                          className="btn btn--small btn--ghost"
+                          disabled={busy !== null}
+                          onClick={() => void run(s.id, () => deleteSettlement(s.id))}
+                        >
+                          {busy === s.id ? 'Undoing…' : 'Undo'}
+                        </button>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              </>
+            )}
+            <p className="settle__note">
+              Each purchase is split equally among everyone in the household when it was logged. Personal purchases
+              aren’t split. Only the two people in a payment can mark it paid or undo it.
+            </p>
           </section>
         </div>
 
@@ -90,7 +156,7 @@ export default function ExpensesPage() {
 
           <div className="card insight" role="status">
             {summary.total === 0 ? (
-              <p>Log a purchase from Inventory or Grocery to see how costs split.</p>
+              <p>Log a shared purchase from Inventory or Grocery to see how costs split this month.</p>
             ) : members.length < 2 ? (
               <p>
                 You’re the only one here. Invite roommates with code <strong>{household?.inviteCode}</strong>.

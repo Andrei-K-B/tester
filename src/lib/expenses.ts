@@ -1,23 +1,21 @@
-import type { Member, Purchase } from '../types'
+import type { Member, Purchase, Settlement } from '../types'
 import { isSameMonth } from './dates'
-
-// TODO(backend): this is computed on the client from local purchases. Once purchases live in MongoDB you can
-// keep this function and feed it the fetched purchases, or move it server-side behind
-// GET /api/households/:id/expenses?month=YYYY-MM and just render the response.
 
 export interface MemberSummary {
   member: Member
+  /** What they spent on shared groceries this month. */
   total: number
-  /** 0..1 share of the household's monthly spend. */
+  /** 0..1 share of the household's shared spend this month. */
   share: number
   percent: number
-  /** Two most recent purchases this month. */
+  /** Two most recent shared purchases this month. */
   recent: Purchase[]
-  /** Positive: paid more than a fair share. Negative: paid less. */
+  /** All time, after recorded payments. Positive: owed money. Negative: owes money. */
   balance: number
 }
 
-export interface Settlement {
+/** "from pays to amount" to even out balances. */
+export interface SuggestedPayment {
   from: Member
   to: Member
   amount: number
@@ -25,18 +23,50 @@ export interface Settlement {
 
 export interface ExpenseSummary {
   rows: MemberSummary[]
+  /** Shared spend this month. */
   total: number
   fairPercent: number
-  settlements: Settlement[]
+  payments: SuggestedPayment[]
   /** Member who is furthest below a fair share (5+ points), or null when spending is balanced. */
   lowest: MemberSummary | null
 }
 
-export function summarizeExpenses(members: Member[], purchases: Purchase[], now = new Date()): ExpenseSummary {
-  const monthly = purchases.filter((p) => isSameMonth(p.date, now))
+const round2 = (n: number) => Math.round(n * 100) / 100
+
+/** A purchase only the buyer pays for doesn't count towards shared spending. */
+export const isPersonal = (p: Purchase): boolean =>
+  p.splitAmong.length === 1 && p.splitAmong[0] === p.buyerId
+
+/**
+ * Balances: every purchase is split equally among the members in its `splitAmong` (fixed when it was
+ * logged), and each recorded payment moves money from payer to payee. Only current members are shown.
+ */
+export function memberBalances(purchases: Purchase[], settlements: Settlement[]): Map<string, number> {
+  const balance = new Map<string, number>()
+  const add = (id: string, n: number) => balance.set(id, (balance.get(id) ?? 0) + n)
+  for (const p of purchases) {
+    if (p.splitAmong.length === 0) continue
+    add(p.buyerId, p.price)
+    const share = p.price / p.splitAmong.length
+    for (const id of p.splitAmong) add(id, -share)
+  }
+  for (const s of settlements) {
+    add(s.fromId, s.amount)
+    add(s.toId, -s.amount)
+  }
+  return balance
+}
+
+export function summarizeExpenses(
+  members: Member[],
+  purchases: Purchase[],
+  settlements: Settlement[],
+  now = new Date(),
+): ExpenseSummary {
+  const monthly = purchases.filter((p) => !isPersonal(p) && isSameMonth(p.date, now))
   const total = monthly.reduce((sum, p) => sum + p.price, 0)
-  const fair = members.length ? total / members.length : 0
   const fairPercent = members.length ? Math.round(100 / members.length) : 0
+  const balances = memberBalances(purchases, settlements)
 
   const rows: MemberSummary[] = members.map((member) => {
     const mine = monthly.filter((p) => p.buyerId === member.id).sort((a, b) => b.date.localeCompare(a.date))
@@ -48,11 +78,11 @@ export function summarizeExpenses(members: Member[], purchases: Purchase[], now 
       share,
       percent: Math.round(share * 100),
       recent: mine.slice(0, 2),
-      balance: memberTotal - fair,
+      balance: round2(balances.get(member.id) ?? 0),
     }
   })
 
-  // Greedy settle-up: everyone pays an equal share of all groceries.
+  // Greedy settle-up between current members: biggest debtor pays biggest creditor first.
   const debtors = rows
     .filter((r) => r.balance < -0.005)
     .map((r) => ({ member: r.member, amount: -r.balance }))
@@ -61,14 +91,12 @@ export function summarizeExpenses(members: Member[], purchases: Purchase[], now 
     .filter((r) => r.balance > 0.005)
     .map((r) => ({ member: r.member, amount: r.balance }))
     .sort((a, b) => b.amount - a.amount)
-  const settlements: Settlement[] = []
+  const payments: SuggestedPayment[] = []
   let i = 0
   let j = 0
   while (i < debtors.length && j < creditors.length) {
     const pay = Math.min(debtors[i].amount, creditors[j].amount)
-    if (pay >= 0.01) {
-      settlements.push({ from: debtors[i].member, to: creditors[j].member, amount: Math.round(pay * 100) / 100 })
-    }
+    if (pay >= 0.01) payments.push({ from: debtors[i].member, to: creditors[j].member, amount: round2(pay) })
     debtors[i].amount -= pay
     creditors[j].amount -= pay
     if (debtors[i].amount < 0.005) i++
@@ -81,5 +109,5 @@ export function summarizeExpenses(members: Member[], purchases: Purchase[], now 
     if (fairPercent - min.percent >= 5) lowest = min
   }
 
-  return { rows, total, fairPercent, settlements, lowest }
+  return { rows, total, fairPercent, payments, lowest }
 }

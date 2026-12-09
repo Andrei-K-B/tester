@@ -63,8 +63,10 @@ export function BoughtModal({ item, onClose }: { item: GroceryItem; onClose: () 
   const [price, setPrice] = useState('')
   const [buyerId, setBuyerId] = useState(currentUser?.id ?? members[0]?.id ?? '')
   const [expiresAt, setExpiresAt] = useState('')
+  const [personal, setPersonal] = useState(false)
   const [errors, setErrors] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
+  const buyer = members.find((m) => m.id === buyerId)
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault()
@@ -76,7 +78,7 @@ export function BoughtModal({ item, onClose }: { item: GroceryItem; onClose: () 
     setErrors({})
     setBusy(true)
     try {
-      await markGroceryBought(item.id, { price: parsed, buyerId, expiresAt: expiresAt || null })
+      await markGroceryBought(item.id, { price: parsed, buyerId, expiresAt: expiresAt || null, personal })
       onClose()
     } catch (err) {
       setErrors({ form: err instanceof Error ? err.message : 'Something went wrong. Please try again.' })
@@ -114,6 +116,12 @@ export function BoughtModal({ item, onClose }: { item: GroceryItem; onClose: () 
             ))}
           </select>
         </div>
+        {price.trim() !== '' && (
+          <label className="check">
+            <input type="checkbox" checked={personal} onChange={(e) => setPersonal(e.target.checked)} />
+            Just for {buyer?.id === currentUser?.id ? 'me' : (buyer?.name ?? 'the buyer')} (don’t split with roommates)
+          </label>
+        )}
         <Field
           id="bought-expires"
           label="Expiration date"

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { Route } from '../lib/useHashRoute'
 import { useStore } from '../store/StoreContext'
+import HouseholdModal from './HouseholdModal'
 import Logo from './Logo'
 
 const TABS: { route: Route; label: string }[] = [
@@ -13,6 +14,7 @@ const TABS: { route: Route; label: string }[] = [
 export default function Navbar({ route }: { route: Route }) {
   const { currentUser, household, logout, showToast } = useStore()
   const [open, setOpen] = useState(false)
+  const [managing, setManaging] = useState(false)
   const menuRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -85,6 +87,16 @@ export default function Navbar({ route }: { route: Route }) {
                   Copy
                 </button>
               </div>
+              <button
+                type="button"
+                className="btn btn--small btn--ghost menu__logout"
+                onClick={() => {
+                  setOpen(false)
+                  setManaging(true)
+                }}
+              >
+                Members &amp; settings
+              </button>
               <hr />
               <button type="button" className="btn btn--small btn--primary menu__logout" onClick={() => void logout()}>
                 Log out
@@ -93,6 +105,7 @@ export default function Navbar({ route }: { route: Route }) {
           )}
         </div>
       </nav>
+      {managing && <HouseholdModal onClose={() => setManaging(false)} />}
     </header>
   )
 }

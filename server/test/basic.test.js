@@ -28,8 +28,15 @@ test('validators', () => {
   assert.throws(() => v.dateOnly('12/31/2026'));
   assert.strictEqual(v.price(2.345), 2.35);
   assert.throws(() => v.price(-1));
-  assert.throws(() => v.days([]));
-  assert.throws(() => v.days(['Funday']));
+  assert.deepStrictEqual(v.dates(['2026-12-10', '2026-12-08', '2026-12-10']), ['2026-12-08', '2026-12-10']);
+  assert.throws(() => v.dates([]), /at least one day/);
+  assert.throws(() => v.dates(['Monday']), /YYYY-MM-DD/);
+  assert.strictEqual(v.amount(12.5), 12.5);
+  assert.throws(() => v.amount(0), /at least/);
+  assert.throws(() => v.amount(undefined), /at least/);
+  assert.strictEqual(v.flag(undefined, 'Personal'), false);
+  assert.strictEqual(v.flag(true, 'Personal'), true);
+  assert.throws(() => v.flag('yes', 'Personal'), /true or false/);
 });
 
 test('HTTP: gate, 404 and bad JSON', async () => {

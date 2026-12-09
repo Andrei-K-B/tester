@@ -1,8 +1,8 @@
 import { useMemo, useState, type FormEvent } from 'react'
-import { expiryStatus } from '../lib/dates'
+import { expiryStatus, formatMonthDay, todayDateOnly, weekDays } from '../lib/dates'
 import { normalizeName } from '../lib/text'
 import { useStore } from '../store/StoreContext'
-import { DAYS, MEAL_TIMES, type Day, type MealTime } from '../types'
+import { DAYS, MEAL_TIMES, type MealTime } from '../types'
 import ExpiryBadge from './ExpiryBadge'
 import Modal from './Modal'
 
@@ -10,10 +10,18 @@ function toggle<T>(list: T[], value: T): T[] {
   return list.includes(value) ? list.filter((x) => x !== value) : [...list, value]
 }
 
-export default function PlanMealModal({ onClose }: { onClose: () => void }) {
+interface Props {
+  /** Monday of the week shown on the Meals page; the day checkboxes are that week's days. */
+  weekStart: string
+  onClose: () => void
+}
+
+export default function PlanMealModal({ weekStart, onClose }: Props) {
   const { inventory, addMeal } = useStore()
+  const today = todayDateOnly()
+  const week = weekDays(weekStart)
   const [name, setName] = useState('')
-  const [days, setDays] = useState<Day[]>([])
+  const [dates, setDates] = useState<string[]>([])
   const [times, setTimes] = useState<MealTime[]>([])
   const [picked, setPicked] = useState<string[]>([]) // pantry item names
   const [extras, setExtras] = useState<string[]>([]) // ingredients typed in by hand
@@ -36,7 +44,7 @@ export default function PlanMealModal({ onClose }: { onClose: () => void }) {
     e.preventDefault()
     const next: Record<string, string> = {}
     if (!name.trim()) next.name = 'Give the meal a name.'
-    if (days.length === 0) next.days = 'Pick at least one day.'
+    if (dates.length === 0) next.days = 'Pick at least one day.'
     if (times.length === 0) next.times = 'Pick at least one meal time.'
     const ingredients = [...picked, ...extras]
     if (ingredients.length === 0) next.ingredients = 'Pick or add at least one ingredient.'
@@ -47,7 +55,7 @@ export default function PlanMealModal({ onClose }: { onClose: () => void }) {
     try {
       await addMeal({
         name: name.trim(),
-        days: DAYS.filter((d) => days.includes(d)),
+        dates: week.filter((d) => dates.includes(d)),
         times: MEAL_TIMES.filter((t) => times.includes(t)),
         ingredients,
       })
@@ -84,12 +92,18 @@ export default function PlanMealModal({ onClose }: { onClose: () => void }) {
           <div className="plan__groups">
             <fieldset className="check-group">
               <legend>Day</legend>
-              {DAYS.map((d) => (
-                <label key={d} className="check">
-                  <input type="checkbox" checked={days.includes(d)} onChange={() => setDays((l) => toggle(l, d))} />
-                  {d}
+              {week.map((d, i) => (
+                <label key={d} className={`check${d < today ? ' check--disabled' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={dates.includes(d)}
+                    disabled={d < today}
+                    onChange={() => setDates((l) => toggle(l, d))}
+                  />
+                  {DAYS[i]} <span className="check__hint">{formatMonthDay(d)}</span>
                 </label>
               ))}
+              {week[6] < today && <p className="field__hint">This week is over. Pick a later week on the Meals page.</p>}
               {errors.days && (
                 <p className="field__error" role="alert">
                   {errors.days}
