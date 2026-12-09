@@ -1,12 +1,14 @@
 const express = require('express');
-const { User, Household } = require('../models');
+const { User, Household, SignupRateLimitSetting } = require('../models');
 const { ApiError, send, wrap, bodyOf, str } = require('../utils/api');
 const { hashPassword, verifyPassword, signToken } = require('../utils/auth');
 const { requireAuth } = require('../middleware/auth');
 const rateLimit = require('../middleware/rateLimit');
+const signupLimits = require('../utils/signupLimits');
 
 const router = express.Router();
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const getSignupLimits = signupLimits(() => SignupRateLimitSetting.findById('signupRateLimit').lean().maxTimeMS(1000));
 
 const titleCase = (s) => s.split(' ').filter(Boolean).map((w) => w[0].toUpperCase() + w.slice(1).toLowerCase()).join(' ');
 const nameFromEmail = (email) => titleCase(email.split('@')[0].replace(/[._-]+/g, ' ').trim()) || 'Roommate';
@@ -27,7 +29,7 @@ function credentials(req) {
   return { email, password: body.password, body };
 }
 
-router.post('/signup', rateLimit(), wrap(async (req, res) => {
+router.post('/signup', rateLimit({ getLimits: getSignupLimits }), wrap(async (req, res) => {
   const { email, password, body } = credentials(req);
   if (password.length < 8) throw new ApiError(400, 'Use at least 8 characters for your password.');
   if (password.length > 200) throw new ApiError(400, 'That password is too long.');

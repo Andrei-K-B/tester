@@ -23,6 +23,12 @@ const User = make('User', {
   color: { type: String, default: COLORS[0] },
 }, { timestamps: { createdAt: 'dateCreated', updatedAt: false } });
 
+const SignupRateLimitSetting = make('SignupRateLimitSetting', {
+  _id: String,
+  maxAttempts: Number,
+  windowMinutes: Number,
+}, { collection: 'settings', versionKey: false });
+
 const Household = make('Household', {
   name: { type: String, required: true, trim: true },
   inviteCode: { type: String, required: true, unique: true },
@@ -78,4 +84,4 @@ const Settlement = make('Settlement', {
   createdById: { type: String, required: true },
 });
 
-module.exports = { User, Household, InventoryItem, Meal, GroceryItem, Purchase, Settlement, TIMES, COLORS };
+module.exports = { User, SignupRateLimitSetting, Household, InventoryItem, Meal, GroceryItem, Purchase, Settlement, TIMES, COLORS };
